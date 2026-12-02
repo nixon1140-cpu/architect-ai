@@ -31,10 +31,12 @@ class OllamaModelNotFoundError(ArchitectAIError):
 class InvalidStateTransitionError(ArchitectAIError):
     """セッションの状態遷移が許可されていない組み合わせだった場合に送出する。"""
 
-    def __init__(self, current_state: str, target_state: str):
+    def __init__(self, current_state: str, target_state: str, message: Optional[str] = None):
         self.current_state = current_state
         self.target_state = target_state
-        super().__init__(f"'{current_state}' から '{target_state}' への状態遷移は許可されていません。")
+        super().__init__(
+            message or f"'{current_state}' から '{target_state}' への状態遷移は許可されていません。"
+        )
 
 
 class EmailAlreadyRegisteredError(ArchitectAIError):

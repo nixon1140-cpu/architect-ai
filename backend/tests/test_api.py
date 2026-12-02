@@ -186,3 +186,51 @@ def test_chat_with_nonexistent_session_returns_404(client):
         json={"message": "こんにちは"},
     )
     assert res.status_code == 404
+
+
+def test_chat_proposal_in_claude_review_returns_409_without_saving_message(client, test_engine):
+    """CLAUDE_REVIEW状態で再度 request_proposal=true を送ると409になり、
+    エラー文に実際の状態が入り、拒否された操作のメッセージは保存されない（Issue #4）。"""
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import Session
+
+    from app.models import Message
+
+    project = _create_project(client)
+    session_id = project["session_id"]
+
+    with patch(
+        "app.main.run_hearing_turn",
+        new=AsyncMock(return_value="構成案: backend + db"),
+    ):
+        res = client.post(
+            f"/api/v1/sessions/{session_id}/chat?request_proposal=true",
+            json={"message": "これで構成案をまとめてください"},
+        )
+    assert res.status_code == 200
+    res = client.post(
+        f"/api/v1/sessions/{session_id}/chat?request_proposal=true",
+        json={"message": "OK"},
+    )
+    assert res.status_code == 200
+    assert res.json()["current_state"] == "CLAUDE_REVIEW"
+
+    def count_messages() -> int:
+        with Session(test_engine) as db:
+            return db.scalar(select(func.count()).select_from(Message)) or 0
+
+    before = count_messages()
+
+    # 画面が古いまま、もう一度ハンドオフ作成を押した状況。
+    res = client.post(
+        f"/api/v1/sessions/{session_id}/chat?request_proposal=true",
+        json={"message": "二重に押された操作"},
+    )
+
+    assert res.status_code == 409
+    body = res.json()
+    assert body["error"] == "invalid_state_transition"
+    assert body["current_state"] == "CLAUDE_REVIEW"
+    assert "CLAUDE_REVIEW" in body["message"]
+    assert "PROPOSED" not in body["message"]
+    assert count_messages() == before
