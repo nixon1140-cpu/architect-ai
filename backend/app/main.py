@@ -553,6 +553,15 @@ async def delete_project(
     return Response(status_code=204)
 
 
+def _proposal_not_allowed_error(current: SessionState) -> InvalidStateTransitionError:
+    """構成案・ハンドオフ作成が許されない状態のときの409。文言には実際の状態を入れる。"""
+    return InvalidStateTransitionError(
+        current.value,
+        SessionState.PROPOSED.value,
+        message=f"現在の状態（{current.value}）では、構成案やハンドオフは作成できません。",
+    )
+
+
 @app.post("/api/v1/sessions/{session_id}/chat", response_model=ChatMessageResponse)
 async def chat(
     session_id: uuid.UUID,
@@ -576,6 +585,14 @@ async def chat(
     )
 
     session = await run_in_threadpool(_get_session_sync, db, session_id, current_user.id)
+
+    # 状態チェックはメッセージ保存より前に行う。拒否された操作を履歴に残さないため。
+    if request_proposal:
+        if session.current_state not in (SessionState.HEARING, SessionState.PROPOSED):
+            raise _proposal_not_allowed_error(session.current_state)
+    elif session.current_state != SessionState.HEARING:
+        raise InvalidStateTransitionError(session.current_state.value, session.current_state.value)
+
     await run_in_threadpool(_persist_message_sync, db, session_id, MessageRole.USER, body.message)
 
     if request_proposal:
@@ -615,12 +632,10 @@ async def chat(
                 claude_handoff_prompt=handoff_prompt,
             )
 
-        raise InvalidStateTransitionError(session.current_state.value, SessionState.PROPOSED.value)
+        # 上の事前チェックを通った場合は到達しない（防御用）。
+        raise _proposal_not_allowed_error(session.current_state)
 
-    # 通常のヒアリング継続は HEARING 状態でのみ許可する。
-    if session.current_state != SessionState.HEARING:
-        raise InvalidStateTransitionError(session.current_state.value, session.current_state.value)
-
+    # 通常のヒアリング継続（HEARING 状態のみ。上の事前チェックで確認済み）。
     reply = await run_hearing_turn(body.message, str(session_id))
     await run_in_threadpool(_persist_message_sync, db, session_id, MessageRole.ASSISTANT, reply)
     return ChatMessageResponse(

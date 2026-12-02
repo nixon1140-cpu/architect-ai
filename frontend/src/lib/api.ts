@@ -38,11 +38,14 @@ export class ApiError extends Error {
   // ログイン/登録エンドポイント自体が返す401（パスワード誤り等、トークン未付与）
   // とは区別する。
   isAuthExpired: boolean;
+  // 409（状態遷移エラー）のとき、サーバーが返した実際の現在状態。画面を合わせるために使う。
+  currentState: string | null;
 
-  constructor(status: number, message: string, isAuthExpired = false) {
+  constructor(status: number, message: string, isAuthExpired = false, currentState: string | null = null) {
     super(message);
     this.status = status;
     this.isAuthExpired = isAuthExpired;
+    this.currentState = currentState;
   }
 }
 
@@ -110,7 +113,14 @@ export async function apiRequest<T>(path: string, options?: RequestInit): Promis
       // 応答がJSONでない場合は無視してデフォルトメッセージを使う。
     }
     const isAuthExpired = res.status === 401 && Boolean(token);
-    throw new ApiError(res.status, extractErrorMessage(body), isAuthExpired);
+    const currentState =
+      res.status === 409 &&
+      body &&
+      typeof body === "object" &&
+      typeof (body as Record<string, unknown>).current_state === "string"
+        ? ((body as Record<string, unknown>).current_state as string)
+        : null;
+    throw new ApiError(res.status, extractErrorMessage(body), isAuthExpired, currentState);
   }
 
   // 204 No Content（削除系エンドポイント等）はボディを持たないため、

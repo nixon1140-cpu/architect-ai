@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   apiRequest,
   apiRequestBlob,
+  ApiError,
   clearAuthToken,
   loadAuthToken,
 } from "@/lib/api";
@@ -415,6 +416,18 @@ export default function Home() {
       }
     } catch (err) {
       showError(err);
+      if (err instanceof ApiError && err.status === 409) {
+        // 画面の状態が古かった。拒否された操作はサーバーに保存されないので、
+        // 先に画面へ足したユーザー発言を取り除き、サーバーの最新状態に合わせる。
+        setMessages((prev) => prev.slice(0, -1));
+        if (err.currentState) setCurrentState(err.currentState as SessionState);
+        const list = await fetchProjects();
+        const match = list.find((p) => p.session_id === sessionId);
+        if (match) {
+          setCurrentState(match.current_state);
+          setClaudeHandoffPrompt(match.claude_handoff_prompt);
+        }
+      }
     } finally {
       setSendingChat(false);
     }
