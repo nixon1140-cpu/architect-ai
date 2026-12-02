@@ -18,6 +18,8 @@ sys.path.insert(0, str(BACKEND_ROOT))
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("OLLAMA_BASE_URL", "http://ollama-not-used-in-tests:11434")
 os.environ.setdefault("OLLAMA_MODEL", "gemma4")
+# テスト専用のダミー鍵（本物の鍵は使わない）。core/security.py は import 時に必須としている。
+os.environ.setdefault("JWT_SECRET_KEY", "test-only-dummy-secret-key-not-for-production")
 
 import pytest
 from sqlalchemy import create_engine
@@ -46,8 +48,8 @@ def test_engine():
 
 
 @pytest.fixture()
-def client(test_engine):
-    """DB依存をテスト用SQLiteエンジンへ差し替え済みのTestClient。"""
+def anon_client(test_engine):
+    """DB依存をテスト用SQLiteエンジンへ差し替え済みの、ログインしていないTestClient。"""
     from fastapi.testclient import TestClient
 
     from app.main import app, get_db
@@ -65,3 +67,19 @@ def client(test_engine):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def client(anon_client):
+    """ログイン済みのTestClient。
+
+    本物の /auth/register → /auth/login を通してトークンを取り、
+    Authorization ヘッダーを既定で付ける（本体コードの認証は差し替えない）。
+    """
+    credentials = {"email": "tester@example.com", "password": "test-password-123"}
+    res = anon_client.post("/api/v1/auth/register", json=credentials)
+    assert res.status_code == 201, res.text
+    res = anon_client.post("/api/v1/auth/login", json=credentials)
+    assert res.status_code == 200, res.text
+    anon_client.headers.update({"Authorization": f"Bearer {res.json()['access_token']}"})
+    return anon_client
