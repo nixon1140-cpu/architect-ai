@@ -45,14 +45,14 @@
 ## テストの実行方法（Issue #5 で整備、2026-12-02）
 - PCに pytest は無いので、使い捨ての Docker コンテナで実行する（backend は読み取り専用でマウント）:
   ```
-  docker run --rm -v "<リポジトリの絶対パス>/backend:/src:ro" -e JWT_SECRET_KEY=dummy-for-test python:3.12-slim bash -c "cp -r /src /app && cd /app && pip install -q -r requirements.txt pytest pytest-asyncio && python -m pytest -q"
+  docker run --rm -v "<リポジトリの絶対パス>/backend:/src:ro" -e JWT_SECRET_KEY=dummy-for-test python:3.12-slim bash -c "cp -r /src /app && cd /app && pip install -q -r requirements-dev.txt && python -m pytest -q"
   ```
-- `pytest-asyncio`（非同期テスト用の部品）は requirements.txt に無いので、上のように別で入れる。入れ忘れると test_ai_agents.py の5本が失敗する
+- 開発用の部品（pytest・pytest-asyncio）は `backend/requirements-dev.txt` に分けた（本番の requirements.txt は変えない）。PRごとの自動テストは `.github/workflows/backend-tests.yml`（GitHub Actions、Issue #7）
 - conftest.py: `anon_client`＝ログインなし、`client`＝ログイン済み（本物の register→login を通す）。鍵はテスト専用のダミー
 - 結果: 21本すべて成功（既存19＋認証の有無2。test_auth_setup.py）
 
 ## 追加の残課題（2026-12-02）
-- CI（PRごとの自動テスト）導入をIssueとして提案する（未作成）
-- `backend/requirements.txt;C` という名前の変なファイルがある（未調査・未対応）
-- 開発用の依存（pytest・pytest-asyncio）を requirements に分けて書くか検討
+- CI導入は Issue #7 で対応中（PRのChecksが緑になったらマージ）
+- `backend/requirements.txt;C` は中身が空のフォルダだったので削除済み（2026-12-02）
+- 開発用の依存の分離は #7 で実施
 - Issue #4（409エラー）は #5 マージ後に別の会話で再開
